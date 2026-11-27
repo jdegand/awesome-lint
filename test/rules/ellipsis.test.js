@@ -1,8 +1,8 @@
 import {describe, it} from 'node:test';
 import assert from 'node:assert/strict';
 import remarkLint from 'remark-lint';
-import noRepeatPunctuation from 'remark-lint-no-repeat-punctuation';
 import lint from '../_lint.js';
+import noRepeatPunctuation from '../../rules/no-repeat-punctuation.js';
 
 const config = {
 	plugins: [
