@@ -45,7 +45,6 @@
 		"github-slugger": "^2.0.0",
 		"github-url-to-object": "^4.0.6",
 		"globby": "^14.1.0",
-		"got": "^14.4.8",
 		"is-github-url": "^1.2.2",
 		"is-url-superb": "^6.1.0",
 		"mdast-util-to-string": "^4.0.0",
@@ -71,7 +70,6 @@
 		"remark-lint-heading-style": "^4.0.1",
 		"remark-lint-link-title-style": "^4.0.1",
 		"remark-lint-list-item-bullet-indent": "^5.0.1",
-		"remark-lint-list-item-content-indent": "^4.0.1",
 		"remark-lint-list-item-indent": "^4.0.1",
 		"remark-lint-no-blockquote-without-marker": "^6.0.1",
 		"remark-lint-no-emphasis-as-heading": "^4.0.1",
@@ -99,7 +97,6 @@
 		"remark-lint-table-pipe-alignment": "^4.1.1",
 		"remark-lint-table-pipes": "^5.0.1",
 		"remark-lint-unordered-list-marker-style": "^4.0.1",
-		"rmfr": "^2.0.0",
 		"tempy": "^3.1.0",
 		"to-vfile": "^8.0.0",
 		"unified-lint-rule": "^3.0.1",
@@ -111,7 +108,6 @@
 		"vfile-reporter-pretty": "^7.0.0"
 	},
 	"devDependencies": {
-		"esmock": "^2.7.2",
 		"xo": "^1.2.2"
 	}
 }

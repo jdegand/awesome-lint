@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import process from 'node:process';
 import path from 'node:path';
 import isUrl from 'is-url-superb';
@@ -5,7 +6,6 @@ import isGithubUrl from 'is-github-url';
 import ora from 'ora';
 import {remark} from 'remark';
 import {globbySync} from 'globby';
-import rmfr from 'rmfr';
 import {temporaryDirectory} from 'tempy';
 import {readSync as readVFileSync} from 'to-vfile';
 import vfileReporterPretty from 'vfile-reporter-pretty';
@@ -115,84 +115,85 @@ lint.report = async options => {
 lint._report = async (options, spinner) => {
 	let temporary = null;
 
-	if (isUrl(options.filename)) {
-		if (!isGithubUrl(options.filename, {repository: true})) {
-			throw new Error(`Invalid GitHub repo URL: ${options.filename}`);
+	try {
+		if (isUrl(options.filename)) {
+			if (!isGithubUrl(options.filename, {repository: true})) {
+				throw new Error(`Invalid GitHub repo URL: ${options.filename}`);
+			}
+
+			temporary = temporaryDirectory();
+			await execa('git', ['clone', '--depth', '1', '--', options.filename, temporary]);
+
+			const readme = findReadmeFile(temporary);
+			if (!readme) {
+				throw new Error(`Unable to find valid readme for "${options.filename}"`);
+			}
+
+			options.repoURL = options.filename;
+			options.filename = readme;
 		}
 
-		temporary = temporaryDirectory();
-		await execa('git', ['clone', '--depth', '1', '--', options.filename, temporary]);
-
-		const readme = findReadmeFile(temporary);
-		if (!readme) {
-			await rmfr(temporary);
-			throw new Error(`Unable to find valid readme for "${options.filename}"`);
+		// Resolve here so we can inspect the final config for severity classification. `lint()` calls `resolveOptions` again, but it's a no-op once `config` is set.
+		options = await resolveOptions(options);
+		const vfiles = await lint(options);
+		const directRuleIds = getDirectRuleIds(options.config);
+		const warnRuleIds = getWarnRuleIds(options.config);
+		const messages = [];
+		for (const vfile of vfiles) {
+			vfile.path = path.basename(vfile.path);
+			messages.push(...vfile.messages);
 		}
 
-		options.repoURL = options.filename;
-		options.filename = readme;
-	}
+		if (messages.length === 0) {
+			spinner.succeed();
 
-	// Resolve here so we can inspect the final config for severity classification. `lint()` calls `resolveOptions` again, but it's a no-op once `config` is set.
-	options = await resolveOptions(options);
-	const vfiles = await lint(options);
-	const directRuleIds = getDirectRuleIds(options.config);
-	const warnRuleIds = getWarnRuleIds(options.config);
-	const messages = [];
-	for (const vfile of vfiles) {
-		vfile.path = path.basename(vfile.path);
-		messages.push(...vfile.messages);
-	}
+			if (options.reporter) {
+				console.log(options.reporter([]));
+			}
 
-	if (temporary) {
-		await rmfr(temporary);
-	}
-
-	if (messages.length === 0) {
-		spinner.succeed();
-
-		if (options.reporter) {
-			console.log(options.reporter([]));
+			return;
 		}
 
-		return;
-	}
+		/*
+		Classify each message as error or warning.
 
-	/*
-	Classify each message as error or warning.
+		remark-lint defaults a rule's severity to warn (`fatal: false`) when no severity is passed, so a plain `[plugin]` entry would pass-through as non-fatal. To preserve the historical "any violation fails the run" behavior, any message from a rule configured directly at the top level is treated as an error unless it was explicitly given `['warn']`. Messages from transitive rules (pulled in via presets) are left as warnings.
 
-	remark-lint defaults a rule's severity to warn (`fatal: false`) when no severity is passed, so a plain `[plugin]` entry would pass-through as non-fatal. To preserve the historical "any violation fails the run" behavior, any message from a rule configured directly at the top level is treated as an error unless it was explicitly given `['warn']`. Messages from transitive rules (pulled in via presets) are left as warnings.
+		- `fatal === true`: always an error (plugin called `file.fail`, or severity was `['error']`).
+		- Rule in `warnRuleIds`: explicit `['warn']` — warning.
+		- `fatal === false` and rule not in our top-level config: transitive — warning.
+		- Otherwise (direct rule, non-fatal message): error.
+		*/
+		const hasErrors = messages.some(message => {
+			if (message.fatal === true) {
+				return true;
+			}
 
-	- `fatal === true`: always an error (plugin called `file.fail`, or severity was `['error']`).
-	- Rule in `warnRuleIds`: explicit `['warn']` — warning.
-	- `fatal === false` and rule not in our top-level config: transitive — warning.
-	- Otherwise (direct rule, non-fatal message): error.
-	*/
-	const hasErrors = messages.some(message => {
-		if (message.fatal === true) {
+			if (warnRuleIds.has(message.ruleId)) {
+				return false;
+			}
+
+			if (message.fatal === false && !directRuleIds.has(message.ruleId)) {
+				return false;
+			}
+
 			return true;
+		});
+
+		if (hasErrors) {
+			spinner.fail();
+			process.exitCode = 1;
+		} else {
+			spinner.succeed();
 		}
 
-		if (warnRuleIds.has(message.ruleId)) {
-			return false;
+		const reporter = options.reporter || vfileReporterPretty;
+		console.log(reporter(vfiles));
+	} finally {
+		if (temporary) {
+			await fs.rm(temporary, {recursive: true, force: true});
 		}
-
-		if (message.fatal === false && !directRuleIds.has(message.ruleId)) {
-			return false;
-		}
-
-		return true;
-	});
-
-	if (hasErrors) {
-		spinner.fail();
-		process.exitCode = 1;
-	} else {
-		spinner.succeed();
 	}
-
-	const reporter = options.reporter || vfileReporterPretty;
-	console.log(reporter(vfiles));
 };
 
 export default lint;
